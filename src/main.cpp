@@ -29,11 +29,10 @@
 
 struct place_t
 {
-
 	place_t() = default;
 
-	place_t(std::string m_placename, double m_lat, double m_lon )
-		: m_placename{ std::move( m_placename )}, m_lat(m_lat ), m_lon(m_lon)
+	place_t(std::string placename, double lat, double lon)
+		: m_placename{ std::move(placename) }, m_lat{ lat }, m_lon{ lon }
 	{}
 
 	template < typename JSON_IO >
@@ -46,19 +45,18 @@ struct place_t
 	}
 
 	std::string m_placename;
-	double m_lat;
-	double m_lon;
-
+	double m_lat{};
+	double m_lon{};
 };
 
 struct weather_t
 {
-    
-    weather_t() = default;
+	weather_t() = default;
 
-    weather_t(double id, double date, double time, place_t place, double temperature, std::string humidity)
-        : m_id{id}, m_date{date}, m_time{time}, m_place(place), m_temperature{temperature},m_humidity{std::move(humidity)}
-    {}
+	weather_t(double id, double date, double time, place_t place, double temperature, std::string humidity)
+		: m_id{ id }, m_date{ date }, m_time{ time }, m_place{ std::move(place) },
+		  m_temperature{ (temperature) }, m_humidity{ std::move(humidity) }
+	{}
 
 	template < typename JSON_IO >
 	void json_io(JSON_IO & io)
@@ -72,17 +70,14 @@ struct weather_t
 			& json_dto::mandatory("humidity", m_humidity);
 	}
 
-	double m_id;
-    double m_date;
-    double m_time;
-    place_t m_place;
-    double m_temperature;
-    std::string m_humidity;
+	double m_id{};
+	double m_date{};
+	double m_time{};
+	place_t m_place;
+	double m_temperature{};
+	std::string m_humidity;
 };
 
-//=========================*/
-// Todo later: Change this alias for your project type, e.g. vector<something_t>
-//=========================*/
 using weather_collection_t = std::vector<weather_t>;
 
 namespace rr = restinio::router;
@@ -95,22 +90,21 @@ using traits_t =
 		restinio::single_threaded_ostream_logger_t,
 		router_t>;
 
-using ws_registry_t = std::map< std::uint64_t, rws::ws_handle_t >; // Alias for container with stored websocket handles.
-ws_registry_t registry;
+using ws_registry_t = std::map< std::uint64_t, rws::ws_handle_t >;
+
 
 //=========================*/
 // HTTP handler class
-// TODO later: Rename/modify methods for your data model
 //=========================*/
 class Weather_handler_t
 {
 public:
-    explicit Weather_handler_t(weather_collection_t& weather_collection)
-        : weatherStation(weather_collection)
-    {}
+	explicit Weather_handler_t(weather_collection_t& weather_collection, ws_registry_t& registry)
+		: weatherStation(weather_collection), m_registry(registry)
+	{}
 
-	Weather_handler_t(const Weather_handler_t& )= delete; 
-	Weather_handler_t(Weather_handler_t&&)=delete;
+	Weather_handler_t(const Weather_handler_t&) = delete;
+	Weather_handler_t(Weather_handler_t&&) = delete;
 
 	auto options(const restinio::request_handle_t& req, rr::route_params_t) const
 	{
@@ -122,6 +116,7 @@ public:
 			.append_header(restinio::http_field::access_control_max_age, "86400");
 		return resp.done();
 	}
+
 	auto on_weather_list(const restinio::request_handle_t& req, rr::route_params_t) const
 	{
 		auto resp = init_resp(req->create_response());
@@ -130,128 +125,129 @@ public:
 
 		return resp.done();
 	}
+
 	auto on_new_weather(const restinio::request_handle_t& req, rr::route_params_t) const
 	{
-		auto resp = init_resp( req->create_response() );
+		auto resp = init_resp(req->create_response());
 
-		try{
-			weatherStation.emplace_back(json_dto::from_json< weather_t >( req->body()));	
+		try
+		{
+			weatherStation.emplace_back(json_dto::from_json<weather_t>(req->body()));
 		}
-		catch(const std::exception &){
-			mark_as_bad_request( resp );
+		catch (const std::exception&)
+		{
+			mark_as_bad_request(resp);
 		}
 		return resp.done();
-
 	}
+
 	auto on_weather_get_id(const restinio::request_handle_t& req, rr::route_params_t params) const
 	{
-		auto resp = init_resp( req->create_response() );
+		auto resp = init_resp(req->create_response());
 
-		try{
-			std::vector<weather_t> weather_id;
-			auto id = restinio::utils::unescape_percent_encoding( params[ "id" ] );
-
-			int int_id = std::stod(id);
-
-			for( std::size_t i = 0; i < weatherStation.size(); ++i )
-				{ 
-					const auto & b = weatherStation[ i ];
-					if( int_id == b.m_id ){
-						weather_id.push_back(b);
-					}
-				}
-				resp.set_body(json_dto::to_json(weather_id));
-			}
-		catch( const std::exception & ) 
+		try
 		{
-		mark_as_bad_request( resp );
+			std::vector<weather_t> weather_id;
+			auto id = restinio::utils::unescape_percent_encoding(params["id"]);
+
+			const double double_id = std::stod(id);
+
+			for (const auto& b : weatherStation)
+			{
+				if (double_id == b.m_id)
+				{
+					weather_id.push_back(b);
+				}
+			}
+			resp.set_body(json_dto::to_json(weather_id));
+		}
+		catch (const std::exception&)
+		{
+			mark_as_bad_request(resp);
 		}
 		return resp.done();
 	}
-	auto on_weather_get_date(const restinio::request_handle_t& req, rr::route_params_t params) const 
+
+	auto on_weather_get_date(const restinio::request_handle_t& req, rr::route_params_t params) const
 	{
-		auto resp = init_resp( req->create_response() );
+		auto resp = init_resp(req->create_response());
 
-		try{
+		try
+		{
 			std::vector<weather_t> weather_date;
-			auto date = restinio::utils::unescape_percent_encoding( params[ "date" ] );
+			auto date = restinio::utils::unescape_percent_encoding(params["date"]);
 
-			double double_date = std::stod(date);
+			const double double_date = std::stod(date);
 
-			for( std::size_t i = 0; i < weatherStation.size(); ++i )
-			{ 
-				const auto & b = weatherStation[ i ];
-				if( double_date == b.m_date ){
+			for (const auto& b : weatherStation)
+			{
+				if (double_date == b.m_date)
+				{
 					weather_date.push_back(b);
 				}
 			}
 			resp.set_body(json_dto::to_json(weather_date));
 		}
-		catch( const std::exception & ) 
+		catch (const std::exception&)
 		{
-		mark_as_bad_request( resp );
+			mark_as_bad_request(resp);
 		}
 		return resp.done();
 	}
-	auto on_weather_get_three(const restinio::request_handle_t& req,rr::route_params_t) const
-{
-    auto resp = init_resp(req->create_response());
 
-    try
-    {
-        std::vector<weather_t> result;
+	auto on_weather_get_three(const restinio::request_handle_t& req, rr::route_params_t) const
+	{
+		auto resp = init_resp(req->create_response());
 
-        const std::size_t count =
-            std::min<std::size_t>(3, weatherStation.size());
+		try
+		{
+			std::vector<weather_t> result;
 
-        for(std::size_t i = weatherStation.size() - count;
-            i < weatherStation.size();
-            ++i)
-        {
-            result.push_back(weatherStation[i]);
-        }
+			const std::size_t count = std::min<std::size_t>(3, weatherStation.size());
 
-        resp.set_body(json_dto::to_json(result));
-    }
-    catch(const std::exception&)
-    {
-        mark_as_bad_request(resp);
-    }
+			for (std::size_t i = weatherStation.size() - count; i < weatherStation.size(); ++i)
+			{
+				result.push_back(weatherStation[i]);
+			}
 
-    return resp.done();
-}
-	auto on_weather_update(const restinio::request_handle_t& req,rr::route_params_t params)
-{
-    const auto weatherid =
-        restinio::cast_to<std::uint32_t>(params["weatherid"]);
+			resp.set_body(json_dto::to_json(result));
+		}
+		catch (const std::exception&)
+		{
+			mark_as_bad_request(resp);
+		}
 
-    auto resp = init_resp(req->create_response());
+		return resp.done();
+	}
 
-    try
-    {
-        auto b =
-            json_dto::from_json<weather_t>(req->body());
+	auto on_weather_update(const restinio::request_handle_t& req, rr::route_params_t params)
+	{
+		auto resp = init_resp(req->create_response());
 
-        if(weatherid != 0 && weatherid <= weatherStation.size())
-        {
-            weatherStation[weatherid - 1] = b;
-        }
-        else
-        {
-            mark_as_bad_request(resp);
-            resp.set_body(
-                "No weather with #" +
-                std::to_string(weatherid) + "\n");
-        }
-    }
-    catch(const std::exception&)
-    {
-        mark_as_bad_request(resp);
-    }
+		try
+		{
+			const auto weatherid = restinio::cast_to<std::uint32_t>(params["weatherid"]);
+			auto b = json_dto::from_json<weather_t>(req->body());
 
-    return resp.done();
-}	
-	auto on_weather_delete(const restinio::request_handle_t& req,rr::route_params_t params)
+			if (weatherid != 0 && weatherid <= weatherStation.size())
+			{
+				weatherStation[weatherid - 1] = b;
+			}
+			else
+			{
+				mark_as_bad_request(resp);
+				resp.set_body("No weather with #" + std::to_string(weatherid) + "\n");
+			}
+		}
+		catch (const std::exception&)
+		{
+			mark_as_bad_request(resp);
+		}
+
+		return resp.done();
+	}
+
+	auto on_weather_delete(const restinio::request_handle_t& req, rr::route_params_t params)
 	{
 		auto resp = init_resp(req->create_response());
 
@@ -267,83 +263,74 @@ public:
 					return w.m_id == weatherid;
 				});
 
-			if(item != weatherStation.end())
+			if (item != weatherStation.end())
 			{
 				weatherStation.erase(item);
-
-				resp.set_body(
-					json_dto::to_json(weatherStation));
+				resp.set_body(json_dto::to_json(weatherStation));
 			}
 			else
 			{
 				mark_as_bad_request(resp);
-				resp.set_body(
-					"No weather with id " +
-					std::to_string(weatherid));
+				resp.set_body("No weather with id " + std::to_string(weatherid));
 			}
 		}
-		catch(const std::exception&)
+		catch (const std::exception&)
 		{
 			mark_as_bad_request(resp);
 		}
 
 		return resp.done();
 	}
-	auto on_live_update(const restinio::request_handle_t& req,rr::route_params_t params){
 
-		if (restinio::http_connection_header_t::upgrade == req->header().connection()){
-			
+	auto on_live_update(const restinio::request_handle_t& req, rr::route_params_t)
+	{
+		if (restinio::http_connection_header_t::upgrade == req->header().connection())
+		{
 			auto wsh = rws::upgrade<traits_t>(
-				*req, rws::activation_t::immediate,
-				[ &registry ](auto wsh, auto m))
+				*req,
+				rws::activation_t::immediate,
+				[this](auto wsh, auto m)
 				{
-					if (rws::opcode_t::text_frame == m->opcode || 
-						rws::opcode_t::binary_frame == m->opcode() || 
+					if (rws::opcode_t::text_frame == m->opcode() ||
+						rws::opcode_t::binary_frame == m->opcode() ||
 						rws::opcode_t::continuation_frame == m->opcode())
 					{
-						
-					wsh->send_message(*m)
-
-					else if (rws::opcode_t::ping_frame == m->opcode() ) {
-
+						wsh->send_message(*m);
+					}
+					else if (rws::opcode_t::ping_frame == m->opcode())
+					{
 						auto resp = *m;
 						resp.set_opcode(rws::opcode_t::pong_frame);
-						wsh->send_message(resp)
-
+						wsh->send_message(resp);
 					}
-
 					else if (rws::opcode_t::connection_close_frame == m->opcode())
 					{
-					m_registry.erase(wsh->connection_id());
+						m_registry.erase(wsh->connection_id());
 					}
+				});
 
-				}
-							m_registry.emplace(wsh->connection_id(), wsh);
+			m_registry.emplace(wsh->connection_id(), wsh);
 
-			}
 			return restinio::request_accepted();
 		}
 		return restinio::request_rejected();
 	}
 
-	
-
-
-
 private:
-	weather_collection_t & weatherStation;  // TODO: Replace 'weather_collection_t', weatherStation_t with your own ..
+	weather_collection_t& weatherStation;
+	ws_registry_t& m_registry;
 
 	template <typename RESP>
-	static RESP init_resp(RESP resp) // you already have this function 
+	static RESP init_resp(RESP resp)
 	{
-		resp.append_header("Server", "RESTinio sample server") // same as before  
-			.append_header_date_field()  // same as before
-			.append_header("Content-Type", "application/json") //Todo: Change to "application/json"
-			.append_header(restinio::http_field::access_control_allow_origin, "*");  //Todo: add this line to enable CORS - all origin allowed
+		resp.append_header("Server", "RESTinio sample server")
+			.append_header_date_field()
+			.append_header("Content-Type", "application/json")
+			.append_header(restinio::http_field::access_control_allow_origin, "*");
 		return resp;
 	}
 
-	static void mark_as_bad_request(auto & resp)  // (auto & resp) with C++20 , if C++17, it should be (RESP & resp)
+	static void mark_as_bad_request(auto & resp)  // C++20; for C++17 use a template RESP& resp
 	{
 		resp.header().status_line(restinio::status_bad_request());
 	}
@@ -351,28 +338,32 @@ private:
 
 //=========================*/
 // Router setup
-// TODO later: Add new endpoints for your project (HTTP POST, PUT, etc.) - we will learn gradually in lecture KNP module2
 //=========================*/
-auto server_handler(weather_collection_t & weather_collection)
+auto server_handler(weather_collection_t& weather_collection, ws_registry_t& registry)
 {
 	auto router = std::make_unique<router_t>();
-	auto handler = std::make_shared<Weather_handler_t>(std::ref(weather_collection));
+	auto handler = std::make_shared<Weather_handler_t>(weather_collection, registry);
 
 	auto by = [&](auto method) {
 		using namespace std::placeholders;
 		return std::bind(method, handler, _1, _2);
 	};
 
+	// CORS preflight
 	router->add_handler(restinio::http_method_options(), "/", by(&Weather_handler_t::options));
-
 	router->add_handler(restinio::http_method_options(), R"(/:id(\d+))", by(&Weather_handler_t::options));
 
+	// Fixed paths first, so they are not swallowed by /:id
 	router->http_get("/", by(&Weather_handler_t::on_weather_list));
 	router->http_post("/", by(&Weather_handler_t::on_new_weather));
-	router->http_get("/:id", by(&Weather_handler_t::on_weather_get_id));
-	router->http_get("/date/:date", by(&Weather_handler_t::on_weather_get_date));
 	router->http_get("/three", by(&Weather_handler_t::on_weather_get_three));
-	router->http_delete("/delete", by(&Weather_handler_t::on_weather_delete));
+	router->http_get("/live", by(&Weather_handler_t::on_live_update));
+	router->http_get("/date/:date", by(&Weather_handler_t::on_weather_get_date));
+
+	// Numeric id routes
+	router->http_get(R"(/:id(\d+))", by(&Weather_handler_t::on_weather_get_id));
+	router->http_put(R"(/:weatherid(\d+))", by(&Weather_handler_t::on_weather_update));
+	router->http_delete(R"(/:weatherid(\d+))", by(&Weather_handler_t::on_weather_delete));
 
 	return router;
 }
@@ -386,65 +377,25 @@ int main()
 
 	try
 	{
-		using traits_t = restinio::traits_t<
-			restinio::asio_timer_manager_t,
-			restinio::single_threaded_ostream_logger_t,
-			router_t >;
-
-		//=========================*/
-		// TODO later: Replace this hardcoded collection with your own initial values
-		//=========================*/
 		weather_collection_t weather_collection{
-			{
-				1,
-				20261116,
-				1200,
-				{"Aarhus", 56.1629, 10.2039},
-				12.5,
-				"75%"
-			},
-			{
-				2,
-				20261116,
-				1300,
-				{"Aarhus", 56.1629, 10.2039},
-				13.1,
-				"73%"
-			},
-			{
-				3,
-				20261116,
-				1400,
-				{"Aarhus", 56.1629, 10.2039},
-				13.8,
-				"72%"
-			},
-			{
-				4,
-				20261116,
-				1500,
-				{"Aarhus", 56.1629, 10.2039},
-				14.2,
-				"70%"
-			}
+			{ 1, 20261116, 1200, { "Aarhus", 56.1629, 10.2039 }, 12.5, "75%" },
+			{ 2, 20261116, 1300, { "Aarhus", 56.1629, 10.2039 }, 13.1, "73%" },
+			{ 3, 20261116, 1400, { "Aarhus", 56.1629, 10.2039 }, 13.8, "72%" },
+			{ 4, 20261116, 1500, { "Aarhus", 56.1629, 10.2039 }, 14.2, "70%" }
 		};
 
-		//=========================*/
-		// Run server
-		// IMPORTANT:
-		//   - "0.0.0.0" means server listens on ALL network interfaces.
-		//   - Use Pi's IP + port 8080 to connect from another device.
-		//=========================*/
+		ws_registry_t registry;   
+
 		restinio::run(
 			restinio::on_this_thread<traits_t>()
-				.address("0.0.0.0")   // For Pi: allow access from outside
-				.port(8080)           // Default port, change if needed
-				.request_handler(server_handler(weather_collection))
+				.address("0.0.0.0")   
+				.port(8080)
+				.request_handler(server_handler(weather_collection, registry))
 				.read_next_http_message_timelimit(10s)
 				.write_http_response_timelimit(1s)
 				.handle_request_timeout(1s));
 	}
-	catch(const std::exception & ex)
+	catch (const std::exception& ex)
 	{
 		std::cerr << "Error: " << ex.what() << std::endl;
 		return 1;
