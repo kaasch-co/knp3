@@ -96,7 +96,7 @@ using traits_t =
 		router_t>;
 
 using ws_registry_t = std::map< std::uint64_t, rws::ws_handle_t >; // Alias for container with stored websocket handles.
-
+ws_registry_t registry;
 
 //=========================*/
 // HTTP handler class
@@ -295,7 +295,7 @@ public:
 			
 			auto wsh = rws::upgrade<traits_t>(
 				*req, rws::activation_t::immediate,
-				[ &ws_registry_t ](auto wsh, auto m))
+				[ &registry ](auto wsh, auto m))
 				{
 					if (rws::opcode_t::text_frame == m->opcode || 
 						rws::opcode_t::binary_frame == m->opcode() || 
