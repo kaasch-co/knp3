@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KNP Module2 - Weather Client</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+
+        .form-section {
+            padding: 15px;
+            border: 1px solid #ccc;
+            margin-bottom: 20px;
+        }
+
+        input {
+            margin: 5px;
+            padding: 5px;
+        }
+
+        button {
+            padding: 8px 12px;
+            margin: 5px;
+            cursor: pointer;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th,
+        td {
+            border: 1px solid #000;
+            padding: 8px;
+        }
+
+        th {
+            background-color: #eaeaea;
+        }
+
+        #status {
+            margin-top: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Weather REST Client</h1>
+
+    <div class="form-section">
+
+        <h2>Create Weather Record</h2>
+
+        <p>ID: <input id="id" type="number"></p>
+
+        <p>Date: <input id="date" type="date"></p>
+
+        <p>Time: <input id="time" type="time"></p>
+
+        <p>Place: <input id="place" type="text"></p>
+
+        <p>Latitude: <input id="lat" type="number" step="any"></p>
+
+        <p>Longitude: <input id="lon" type="number" step="any"></p>
+
+        <p>Temperature:
+            <input id="temperature" type="number" step="0.1">
+        </p>
+
+        <p>Humidity:
+            <input id="humidity" type="number">
+        </p>
+
+        <button onclick="sendData()">
+            Post
+        </button>
+
+        <button onclick="getData()">
+            Get All
+        </button>
+
+    </div>
+
+    <div id="status"></div>
+
+    <table>
+
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Date</th>
+                <th>Time</th>
+                <th>Place</th>
+                <th>Latitude</th>
+                <th>Longitude</th>
+                <th>Temperature</th>
+                <th>Humidity</th>
+            </tr>
+        </thead>
+
+        <tbody id="weatherTableBody"></tbody>
+
+    </table>
+
+    <script>
+
+        const baseURL = "http://172.16.15.2:8080";
+
+        function makePayload() {
+
+            const dateValue =
+                document.getElementById("date").value;
+
+            const timeValue =
+                document.getElementById("time").value;
+
+            return {
+
+                id: Number(
+                    document.getElementById("id").value
+                ),
+
+                date: Number(
+                    dateValue.replaceAll("-", "")
+                ),
+
+                time: Number(
+                    timeValue.replace(":", ".")
+                ),
+
+                place: {
+                    place:
+                        document.getElementById("place").value,
+
+                    lat: Number(
+                        document.getElementById("lat").value
+                    ),
+
+                    lon: Number(
+                        document.getElementById("lon").value
+                    )
+                },
+
+                temperature: Number(
+                    document.getElementById("temperature").value
+                ),
+
+                humidity:
+                    document.getElementById("humidity").value + "%"
+            };
+        }
+
+        function clearForm() {
+
+            document.getElementById("id").value = "";
+            document.getElementById("date").value = "";
+            document.getElementById("time").value = "";
+            document.getElementById("place").value = "";
+            document.getElementById("lat").value = "";
+            document.getElementById("lon").value = "";
+            document.getElementById("temperature").value = "";
+            document.getElementById("humidity").value = "";
+        }
+
+        async function sendData() {
+
+            try {
+
+                const payload = makePayload();
+
+                console.log(
+                    "Sending payload:",
+                    JSON.stringify(payload, null, 2)
+                );
+
+                const response = await axios.post(
+                    `${baseURL}/`,
+                    payload
+                );
+
+                console.log(
+                    "POST OK",
+                    response.data
+                );
+
+                document.getElementById("status").textContent =
+                    "Weather record created successfully.";
+
+                clearForm();
+
+                getData();
+
+            } catch (error) {
+
+                console.error(error);
+
+                console.log(
+                    "Server response:",
+                    error.response?.data
+                );
+
+                document.getElementById("status").textContent =
+                    "POST failed: " +
+                    (
+                        error.response?.data ||
+                        error.message
+                    );
+            }
+        }
+
+        async function getData() {
+
+            try {
+
+                const response = await axios.get(
+                    `${baseURL}/`
+                );
+
+                displayTable(response.data);
+
+            } catch (error) {
+
+                console.error(error);
+
+                document.getElementById("status").textContent =
+                    "GET failed: " +
+                    error.message;
+            }
+        }
+
+        function displayTable(data) {
+
+            const tableBody =
+                document.getElementById(
+                    "weatherTableBody"
+                );
+
+            tableBody.innerHTML = "";
+
+            const records =
+                Array.isArray(data)
+                    ? data
+                    : [data];
+
+            records.forEach(weather => {
+
+                const row =
+                    document.createElement("tr");
+
+                const values = [
+
+                    weather.id,
+
+                    weather.date,
+
+                    weather.time,
+
+                    weather.place?.place ?? "",
+
+                    weather.place?.lat ?? "",
+
+                    weather.place?.lon ?? "",
+
+                    weather.temperature,
+
+                    weather.humidity
+                ];
+
+                values.forEach(value => {
+
+                    const cell =
+                        document.createElement("td");
+
+                    cell.textContent = value;
+
+                    row.appendChild(cell);
+                });
+
+                tableBody.appendChild(row);
+            });
+        }
+
+        getData();
+
+    </script>
+
+</body>
+</html>
