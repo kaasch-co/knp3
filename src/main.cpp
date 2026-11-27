@@ -19,6 +19,8 @@
 #include <iostream>
 #include <restinio/all.hpp>
 #include <json_dto/pub.hpp>
+#include <restinio/websocket/websocket.hpp>
+
 
 //=========================*/
 // Example data structure
@@ -78,7 +80,6 @@ struct weather_t
     std::string m_humidity;
 };
 
-
 //=========================*/
 // Todo later: Change this alias for your project type, e.g. vector<something_t>
 //=========================*/
@@ -87,7 +88,15 @@ using weather_collection_t = std::vector<weather_t>;
 namespace rr = restinio::router;
 using router_t = rr::express_router_t<>;
 
-namespace rws = restinio::websocket;
+namespace rws = restinio::websocket::basic;
+using traits_t =
+	restinio::traits_t<
+		restinio::asio_timer_manager_t,
+		restinio::single_threaded_ostream_logger_t,
+		router_t>;
+
+using ws_registry_t = std::map< std::uint64_t, rws::ws_handle_t >; // Alias for container with stored websocket handles.
+
 
 //=========================*/
 // HTTP handler class
@@ -286,11 +295,38 @@ public:
 			
 			auto wsh = rws::upgrade<traits_t>(
 				*req, rws::activation_t::immediate,
-				[ &registry ](auto wsh, auto m))
+				[ &ws_registry_t ](auto wsh, auto m))
+				{
+					if (rws::opcode_t::text_frame == m->opcode || 
+						rws::opcode_t::binary_frame == m->opcode() || 
+						rws::opcode_t::continuation_frame == m->opcode())
+					{
+						
+					wsh->send_message(*m)
 
+					else if (rws::opcode_t::ping_frame == m->opcode() ) {
+
+						auto resp = *m;
+						resp.set_opcode(rws::opcode_t::pong_frame);
+						wsh->send_message(resp)
+
+					}
+
+					else if (rws::opcode_t::connection_close_frame == m->opcode())
+					{
+					m_registry.erase(wsh->connection_id());
+					}
+
+				}
+							m_registry.emplace(wsh->connection_id(), wsh);
+
+			}
+			return restinio::request_accepted();
 		}
-
+		return restinio::request_rejected();
 	}
+
+	
 
 
 
