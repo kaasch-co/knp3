@@ -49,12 +49,12 @@ struct place_t
 
 };
 
-struct weatherStation_t
+struct weather_t
 {
     
-    weatherStation_t() = default;
+    weather_t() = default;
 
-    weatherStation_t(double id, double date, double time, place_t place, double temperature, std::string humidity)
+    weather_t(double id, double date, double time, place_t place, double temperature, std::string humidity)
         : m_id{id}, m_date{date}, m_time{time}, m_place(place), m_temperature{temperature},m_humidity{std::move(humidity)}
     {}
 
@@ -82,10 +82,12 @@ struct weatherStation_t
 //=========================*/
 // Todo later: Change this alias for your project type, e.g. vector<something_t>
 //=========================*/
-using weather_collection_t = std::vector<weatherStation_t>;
+using weather_collection_t = std::vector<weather_t>;
 
 namespace rr = restinio::router;
 using router_t = rr::express_router_t<>;
+
+namespace rws = restinio::websocket;
 
 //=========================*/
 // HTTP handler class
@@ -111,7 +113,6 @@ public:
 			.append_header(restinio::http_field::access_control_max_age, "86400");
 		return resp.done();
 	}
-
 	auto on_weather_list(const restinio::request_handle_t& req, rr::route_params_t) const
 	{
 		auto resp = init_resp(req->create_response());
@@ -125,7 +126,7 @@ public:
 		auto resp = init_resp( req->create_response() );
 
 		try{
-			weatherStation.emplace_back(json_dto::from_json< weatherStation_t >( req->body()));	
+			weatherStation.emplace_back(json_dto::from_json< weather_t >( req->body()));	
 		}
 		catch(const std::exception &){
 			mark_as_bad_request( resp );
@@ -138,7 +139,7 @@ public:
 		auto resp = init_resp( req->create_response() );
 
 		try{
-			std::vector<weatherStation_t> weather_id;
+			std::vector<weather_t> weather_id;
 			auto id = restinio::utils::unescape_percent_encoding( params[ "id" ] );
 
 			int int_id = std::stod(id);
@@ -163,7 +164,7 @@ public:
 		auto resp = init_resp( req->create_response() );
 
 		try{
-			std::vector<weatherStation_t> weather_date;
+			std::vector<weather_t> weather_date;
 			auto date = restinio::utils::unescape_percent_encoding( params[ "date" ] );
 
 			double double_date = std::stod(date);
@@ -189,7 +190,7 @@ public:
 
     try
     {
-        std::vector<weatherStation_t> result;
+        std::vector<weather_t> result;
 
         const std::size_t count =
             std::min<std::size_t>(3, weatherStation.size());
@@ -220,7 +221,7 @@ public:
     try
     {
         auto b =
-            json_dto::from_json<weatherStation_t>(req->body());
+            json_dto::from_json<weather_t>(req->body());
 
         if(weatherid != 0 && weatherid <= weatherStation.size())
         {
@@ -247,9 +248,7 @@ public:
 
 		try
 		{
-			const auto weatherid =
-				restinio::cast_to<std::uint32_t>(
-					params["weatherid"]);
+			const auto weatherid = restinio::cast_to<std::uint32_t>(params["weatherid"]);
 
 			auto item = std::find_if(
 				weatherStation.begin(),
@@ -281,6 +280,19 @@ public:
 
 		return resp.done();
 	}
+	auto on_live_update(const restinio::request_handle_t& req,rr::route_params_t params){
+
+		if (restinio::http_connection_header_t::upgrade == req->header().connection()){
+			
+			auto wsh = rws::upgrade<traits_t>(
+				*req, rws::activation_t::immediate,
+				[ &registry ](auto wsh, auto m))
+
+		}
+
+	}
+
+
 
 private:
 	weather_collection_t & weatherStation;  // TODO: Replace 'weather_collection_t', weatherStation_t with your own ..
@@ -324,11 +336,7 @@ auto server_handler(weather_collection_t & weather_collection)
 	router->http_get("/:id", by(&Weather_handler_t::on_weather_get_id));
 	router->http_get("/date/:date", by(&Weather_handler_t::on_weather_get_date));
 	router->http_get("/three", by(&Weather_handler_t::on_weather_get_three));
-	//router->http_put("put /three", by(&Weather_handler_t::on_weather_get_three))
-	//router->add_handler
-	router->http_get("/chat", by(&Weather_handler_t::on_live_update));
-	router->add_handler(restinio::http_method_options(), "/", by(&Weather_handler_t::options))
-
+	router->http_delete("/delete", by(&Weather_handler_t::on_weather_delete));
 
 	return router;
 }
