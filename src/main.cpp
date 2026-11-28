@@ -16,15 +16,14 @@
  *   3) Add the HTTP endpoints you need (GET/POST/PUT/DELETE, etc.).
  */
 
-#include <iostream>
+
 #include <restinio/all.hpp>
 #include <json_dto/pub.hpp>
 #include <restinio/websocket/websocket.hpp>
 
 
 //=========================*/
-// Example data structure
-// TODO later: Replace 'book_t' with your own struct (e.g. something_t).
+// Data structures
 //=========================*/
 
 struct place_t
@@ -165,6 +164,38 @@ public:
 		{
 			mark_as_bad_request(resp);
 		}
+		return resp.done();
+	}
+
+	auto on_weather_get_time(const restinio::request_handle_t& req,rr::route_params_t params) const
+	{
+		auto resp = init_resp(req->create_response());
+
+		try
+		{
+			std::vector<weather_t> weather_time;
+
+			auto time =
+				restinio::utils::unescape_percent_encoding(
+					params["time"]);
+
+			const double double_time = std::stod(time);
+
+			for (const auto& w : weatherStation)
+			{
+				if (double_time == w.m_time)
+				{
+					weather_time.push_back(w);
+				}
+			}
+
+			resp.set_body(json_dto::to_json(weather_time));
+		}
+		catch (const std::exception&)
+		{
+			mark_as_bad_request(resp);
+		}
+
 		return resp.done();
 	}
 
@@ -353,14 +384,12 @@ auto server_handler(weather_collection_t& weather_collection, ws_registry_t& reg
 	router->add_handler(restinio::http_method_options(), "/", by(&Weather_handler_t::options));
 	router->add_handler(restinio::http_method_options(), R"(/:id(\d+))", by(&Weather_handler_t::options));
 
-	// Fixed paths first, so they are not swallowed by /:id
 	router->http_get("/", by(&Weather_handler_t::on_weather_list));
 	router->http_post("/", by(&Weather_handler_t::on_new_weather));
 	router->http_get("/three", by(&Weather_handler_t::on_weather_get_three));
 	router->http_get("/live", by(&Weather_handler_t::on_live_update));
 	router->http_get("/date/:date", by(&Weather_handler_t::on_weather_get_date));
-
-	// Numeric id routes
+	router->http_get("/time/:time", by(&Weather_handler_t::on_weather_get_time));
 	router->http_get(R"(/:id(\d+))", by(&Weather_handler_t::on_weather_get_id));
 	router->http_put(R"(/:weatherid(\d+))", by(&Weather_handler_t::on_weather_update));
 	router->http_delete(R"(/:weatherid(\d+))", by(&Weather_handler_t::on_weather_delete));
