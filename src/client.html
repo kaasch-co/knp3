@@ -59,6 +59,7 @@
     <label>Humidity:
         <input id="humidity" type="text">
     </label><br>
+    <i id="wsupdate">*changes*</i><br>
     <button onclick="sendData()">Post</button>
     <button onclick="getData()">Get All</button>
     <hr>
@@ -96,18 +97,26 @@
 </table>
 <script>
     const baseURL = "http://172.16.15.2:8080";
+    const socket = new WebSocket('ws://172.16.15.2:8080/live');
+    socket.addEventListener('open', function (event){
+        //Sending a message to the web socket server...
+        socket.send('Hello Server!');
+    });
+    socket.addEventListener('message', function (message){
+        document.getElementById("wsupdate").innerHTML = message.data;
+    });
 
     function getPayloadFromForm() {
         return {
-            id: Number(document.getElementById("id").value),
-            date: Number(document.getElementById("date").value),
-            time: Number(document.getElementById("time").value),
+            id: document.getElementById("id").value,
+            date: document.getElementById("date").value,
+            time: document.getElementById("time").value,
             place: {
                 place: document.getElementById("place").value,
-                lat: Number(document.getElementById("lat").value),
-                lon: Number(document.getElementById("lon").value)
+                lat: document.getElementById("lat").value,
+                lon: document.getElementById("lon").value
             },
-            temperature: Number(document.getElementById("temperature").value),
+            temperature: document.getElementById("temperature").value,
             humidity: document.getElementById("humidity").value
         };
     }
@@ -158,8 +167,9 @@
     }
 
     async function deleteRecord(id) {
-        if (!confirm(`Delete record with ID ${id}?`))
+        if (!confirm(`Delete record with ID ${id}?`)) {
             return;
+        }
 
         try {
             await axios.delete(`${baseURL}/${id}`);

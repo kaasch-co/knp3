@@ -30,8 +30,8 @@ struct place_t
 {
 	place_t() = default;
 
-	place_t(std::string placename, double lat, double lon)
-		: m_placename{ std::move(placename) }, m_lat{ lat }, m_lon{ lon }
+	place_t(std::string placename, std::string lat, std::string lon)
+		: m_placename{ std::move(placename) }, m_lat{ std::move(lat) }, m_lon{ std::move(lon) }
 	{}
 
 	template < typename JSON_IO >
@@ -44,17 +44,17 @@ struct place_t
 	}
 
 	std::string m_placename;
-	double m_lat{};
-	double m_lon{};
+	std::string m_lat{};
+	std::string m_lon{};
 };
 
 struct weather_t
 {
 	weather_t() = default;
 
-	weather_t(double id, double date, double time, place_t place, double temperature, std::string humidity)
-		: m_id{ id }, m_date{ date }, m_time{ time }, m_place{ std::move(place) },
-		  m_temperature{ (temperature) }, m_humidity{ std::move(humidity) }
+	weather_t(std::string id, std::string date, std::string time, place_t place, std::string temperature, std::string humidity)
+		: m_id( std::move(id) ), m_date( std::move(date) ), m_time( std::move(time) ), m_place( std::move(place) ),
+		  m_temperature(std::move(temperature)), m_humidity(std::move(humidity))
 	{}
 
 	template < typename JSON_IO >
@@ -69,12 +69,12 @@ struct weather_t
 			& json_dto::mandatory("humidity", m_humidity);
 	}
 
-	double m_id{};
-	double m_date{};
-	double m_time{};
+	std::string m_id{};
+	std::string m_date{};
+	std::string m_time{};
 	place_t m_place;
-	double m_temperature{};
-	std::string m_humidity;
+	std::string m_temperature{};
+	std::string m_humidity{};
 };
 
 using weather_collection_t = std::vector<weather_t>;
@@ -132,10 +132,12 @@ public:
 		try
 		{
 			weatherStation.emplace_back(json_dto::from_json<weather_t>(req->body()));
+			sendMessage("POST: id = " + json_dto::from_json<weather_t>(req->body()).m_id);
 		}
 		catch (const std::exception&)
 		{
 			mark_as_bad_request(resp);
+			std::cout << "Here?" << std::endl;
 		}
 		return resp.done();
 	}
@@ -149,11 +151,9 @@ public:
 			std::vector<weather_t> weather_id;
 			auto id = restinio::utils::unescape_percent_encoding(params["id"]);
 
-			const double double_id = std::stod(id);
-
 			for (const auto& b : weatherStation)
 			{
-				if (double_id == b.m_id)
+				if (id == b.m_id)
 				{
 					weather_id.push_back(b);
 				}
@@ -179,11 +179,9 @@ public:
 				restinio::utils::unescape_percent_encoding(
 					params["time"]);
 
-			const double double_time = std::stod(time);
-
 			for (const auto& w : weatherStation)
 			{
-				if (double_time == w.m_time)
+				if (time == w.m_time)
 				{
 					weather_time.push_back(w);
 				}
@@ -208,11 +206,9 @@ public:
 			std::vector<weather_t> weather_date;
 			auto date = restinio::utils::unescape_percent_encoding(params["date"]);
 
-			const double double_date = std::stod(date);
-
 			for (const auto& b : weatherStation)
 			{
-				if (double_date == b.m_date)
+				if (date == b.m_date)
 				{
 					weather_date.push_back(b);
 				}
@@ -257,21 +253,30 @@ public:
 
 		try
 		{
-			const auto weatherid = restinio::cast_to<std::uint32_t>(params["weatherid"]);
-			auto b = json_dto::from_json<weather_t>(req->body());
+			const auto weatherid = restinio::cast_to<std::string>(params["weatherid"]);
+			auto w = json_dto::from_json<weather_t>(req->body());
 
-			if (weatherid != 0 && weatherid <= weatherStation.size())
+			auto item = std::find_if(
+				weatherStation.begin(),
+				weatherStation.end(),
+				[&](const weather_t& x) { return x.m_id == weatherid; });
+
+			if (item != weatherStation.end())
 			{
-				weatherStation[weatherid - 1] = b;
+				w.m_id = weatherid;
+				*item = std::move(w);
+				sendMessage("PUT: id = " + weatherid);
+				resp.set_body(json_dto::to_json(*item));
 			}
 			else
 			{
 				mark_as_bad_request(resp);
-				resp.set_body("No weather with #" + std::to_string(weatherid) + "\n");
+				resp.set_body("No weather with id " + weatherid);
 			}
 		}
-		catch (const std::exception&)
+		catch (const std::exception& err)
 		{
+			std::cerr << err.what() << std::endl;
 			mark_as_bad_request(resp);
 		}
 
@@ -284,12 +289,12 @@ public:
 
 		try
 		{
-			const auto weatherid = restinio::cast_to<std::uint32_t>(params["weatherid"]);
+			const auto weatherid = restinio::cast_to<std::string>(params["weatherid"]);
 
 			auto item = std::find_if(
 				weatherStation.begin(),
 				weatherStation.end(),
-				[&](const auto& w)
+				[&](const weather_t& w)
 				{
 					return w.m_id == weatherid;
 				});
@@ -297,16 +302,20 @@ public:
 			if (item != weatherStation.end())
 			{
 				weatherStation.erase(item);
+				sendMessage("DELETE: id = " + weatherid);
 				resp.set_body(json_dto::to_json(weatherStation));
 			}
 			else
 			{
 				mark_as_bad_request(resp);
-				resp.set_body("No weather with id " + std::to_string(weatherid));
+				std::cerr << "no weather with given id" << std::endl;
+				resp.set_body("No weather with id " + weatherid);
 			}
+			
 		}
-		catch (const std::exception&)
+		catch (const std::exception& err)
 		{
+			std::cerr << err.what() << std::endl;
 			mark_as_bad_request(resp);
 		}
 
@@ -350,6 +359,12 @@ public:
 private:
 	weather_collection_t& weatherStation;
 	ws_registry_t& m_registry;
+
+	void sendMessage(std::string message) const {
+		for (auto [k, v] : m_registry) {
+			v->send_message(rws::final_frame, rws::opcode_t::text_frame, message);
+		}
+	}
 
 	template <typename RESP>
 	static RESP init_resp(RESP resp)
@@ -407,10 +422,10 @@ int main()
 	try
 	{
 		weather_collection_t weather_collection{
-			{ 1, 20261116, 1200, { "Aarhus", 56.1629, 10.2039 }, 12.5, "75%" },
-			{ 2, 20261116, 1300, { "Aarhus", 56.1629, 10.2039 }, 13.1, "73%" },
-			{ 3, 20261116, 1400, { "Aarhus", 56.1629, 10.2039 }, 13.8, "72%" },
-			{ 4, 20261116, 1500, { "Aarhus", 56.1629, 10.2039 }, 14.2, "70%" }
+			{ "1", "20261116", "1200", { "Aarhus", "56.1629", "10.2039" }, "12.5", "75%" },
+			{ "2", "20261116", "1200", { "Aarhus", "56.1629", "10.2039" }, "13.2", "68%" },
+			{ "3", "20261116", "1200", { "Aarhus", "56.1629", "10.2039" }, "11.1", "73%" },
+			{ "4", "20261116", "1200", { "Aarhus", "56.1629", "10.2039" }, "15.3", "80%" }
 		};
 
 		ws_registry_t registry;   
